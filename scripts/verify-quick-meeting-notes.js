@@ -5,7 +5,9 @@ const runtime=fs.readFileSync('commercial-app/quick-meeting-notes-v2.js','utf8')
 const bootstrap=fs.readFileSync('commercial-app/runtime-rowid-fix.js','utf8');
 const fn=fs.readFileSync('supabase/functions/h38-quick-meeting-notes/index.ts','utf8');
 function has(source,needle,message){assert(source.includes(needle),message||`missing ${needle}`);}
-has(runtime,"const BUILD='20261002-notes-handoff-fallback-4'",'quick meeting runtime build marker');
+has(runtime,"const BUILD='20261209-notes-work-designation-1'",'quick meeting runtime build marker');
+has(runtime,"workDesignation:true",'quick meeting must support the Work designation');
+has(runtime,"name=\"designation\"",'quick meeting start form must offer the designation');
 has(runtime,"customerOptional:true",'customer must be optional');
 has(runtime,"temporaryAudioOnly:true",'audio must be temporary');
 has(runtime,"recordingPersisted:false",'recording must not be persisted');
