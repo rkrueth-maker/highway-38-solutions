@@ -2,7 +2,7 @@
 'use strict';
 const CUSTOMER_WORKSPACE_BUILD='20261101-wave3-1';
 const CUSTOMER_RENDER_HOOK_BUILD='20260911-customer-workspace-render-hook-1';
-const QUICK_MEETING_BUILD='20260915-quick-meeting-notes-2';
+const QUICK_MEETING_BUILD='20261209-quick-meeting-notes-work-1';
 const OWNER_MOBILE_QUICK_ACTIONS_BUILD='20261020-myhank-settings-1';
 const PHONE_FIRST_BUILD='20261031-phoneb-5';
 const OWNER_PHONE_MODE_BUILD='20260918-owner-one-shell-authority-1';

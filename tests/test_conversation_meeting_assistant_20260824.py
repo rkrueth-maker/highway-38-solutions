@@ -16,7 +16,7 @@ def test_meeting_runtime_is_loaded_and_offline_cached():
     assert 'conversation-meeting-assistant.css?build=20260824-conversation-meeting-assistant-1' in INDEX
     # Startup deferral (2026-10-13): the JS ships in the H38ScriptLoader
     # 'meetings' group with the same ?build= param, not as an eager tag.
-    assert 'conversation-meeting-assistant.js?build=20260913-meeting-report-documents-1' in LOADER
+    assert 'conversation-meeting-assistant.js?build=20261209-work-meetings-1' in LOADER
     assert "'conversation-meeting-assistant.js'" in SW
     assert "'conversation-meeting-assistant.css'" in SW
     assert 'h38-business-office-20260824-0410' in SW
@@ -148,3 +148,16 @@ def test_styles_cover_mobile_recording_and_meeting_review():
     assert '.h38-meeting-visit-dock' in CSS
     assert '.h38-before-visit' in CSS
     assert '@media(max-width:760px)' in CSS
+
+
+def test_work_designation_and_work_notes_structure_exist():
+    assert 'workDesignation:true' in RUNTIME
+    assert "'Designation'" in RUNTIME
+    assert 'name="designation"' in RUNTIME
+    assert 'Who is doing what' in RUNTIME
+    assert 'Choices made' in RUNTIME
+    assert 'meetingReportWorkHtml' in RUNTIME
+    assert 'nextMeetingDate' in ORGANIZE
+    assert 'notesFormat' in ORGANIZE
+    assert 'deriveAssignments' in ORGANIZE
+    assert 'designated Work' in ORGANIZE

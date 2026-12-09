@@ -115,7 +115,7 @@
       './customer-readiness-polish.js?build=20261103-bouncefix-1',
     ];
     const PAGE_MEETINGS = [
-      './conversation-meeting-assistant.js?build=20260913-meeting-report-documents-1',
+      './conversation-meeting-assistant.js?build=20261209-work-meetings-1',
     ];
     const PAGE_TASKS = [
       './tasks-page.js?build=20261031-wave1ab-1',
