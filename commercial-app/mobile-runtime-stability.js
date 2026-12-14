@@ -46,7 +46,7 @@ function fieldActuallyOpen(){
 function setViewportVars(){
   const viewport=window.visualViewport;
   const height=Math.round(viewport?.height||window.innerHeight||0);
-  if(height)document.documentElement.style.setProperty('--h38-mobile-vh',`${height}px`);
+  if(height&&document.documentElement.style.getPropertyValue('--h38-mobile-vh')!==`${height}px`)document.documentElement.style.setProperty('--h38-mobile-vh',`${height}px`);
   let shellTop=0;
   for(const node of [document.querySelector('.topbar'),document.querySelector('.business-bar')]){
     if(!node||node.hidden)continue;
@@ -56,7 +56,8 @@ function setViewportVars(){
       shellTop=Math.max(shellTop,Math.round(node.getBoundingClientRect().bottom));
     }catch(_){}
   }
-  document.documentElement.style.setProperty('--h38-office-shell-top',`${Math.max(0,shellTop)}px`);
+  const shellTopValue=`${Math.max(0,shellTop)}px`;
+  if(document.documentElement.style.getPropertyValue('--h38-office-shell-top')!==shellTopValue)document.documentElement.style.setProperty('--h38-office-shell-top',shellTopValue);
 }
 function installStyle(){
   let style=document.getElementById('h38MobileRuntimeStabilityStyle');
@@ -217,8 +218,8 @@ function hideStrayQuoteActions(){
       if(button.dataset.h38HiddenOutsideQuotes==='1'){button.hidden=false;delete button.dataset.h38HiddenOutsideQuotes;}
       return;
     }
-    button.hidden=true;
-    button.dataset.h38HiddenOutsideQuotes='1';
+    if(!button.hidden)button.hidden=true;
+    if(button.dataset.h38HiddenOutsideQuotes!=='1')button.dataset.h38HiddenOutsideQuotes='1';
   });
 }
 function cardHeading(card){return text(card?.querySelector(':scope > h2,:scope > h3')?.textContent);}
@@ -235,6 +236,12 @@ function wrapToolCard(card,summaryText,entry=false){
 function moveCardsFirst(grid,cards){
   if(!grid)return;
   const valid=cards.filter(Boolean);
+  /* Write-only-on-change (2026-12-13): re-inserting cards that are already
+     first, in order, still fires childList mutations, and this module's own
+     body MutationObserver re-schedules a stabilize pass on every mutation —
+     a settled Jobs screen looped ~250 mutations/sec idle and the phone
+     WebView repainted it as a bounce while sitting. Already-first is a no-op. */
+  if(valid.every((card,index)=>grid.children[index]===card))return;
   for(let i=valid.length-1;i>=0;i--)grid.insertBefore(valid[i],grid.firstChild);
 }
 function polishWork(main){
@@ -326,7 +333,8 @@ function polishMessages(main){
   const threadCard=Array.from(main.querySelectorAll('.thread-layout > .card')).find(card=>card!==main.querySelector('.thread-list'))||null;if(!threadCard)return;
   let context=threadCard.querySelector('.h38-message-context');
   if(!context){context=document.createElement('div');context.className='h38-message-context';threadCard.querySelector('h2')?.insertAdjacentElement('afterend',context);}
-  context.innerHTML=`<strong>${html(customerLabel||'Business conversation')}</strong><span>${html(jobLabel||'No customer job linked')}</span>`;
+  const contextMarkup=`<strong>${html(customerLabel||'Business conversation')}</strong><span>${html(jobLabel||'No customer job linked')}</span>`;
+  if(context.innerHTML!==contextMarkup)context.innerHTML=contextMarkup;
   if(conversation&&window.H38_PENDING_MESSAGE_CONTEXT)window.H38_PENDING_MESSAGE_CONTEXT={customerId,jobId};
 }
 function polishVisiblePage(){
