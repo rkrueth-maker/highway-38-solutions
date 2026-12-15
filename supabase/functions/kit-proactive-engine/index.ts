@@ -22,11 +22,15 @@
 // - Respects $20/month per-business AI cap (falls back to template drafts)
 // - Idempotent: won't create duplicate drafts for the same quote/invoice
 //   within 7 days (any status, not just pending)
+// - EXAMPLES ARE NOT WORK (Rick, 2026-12-15): demo/sandbox tenants and
+//   test/example records in real tenants never get proactive drafts or
+//   digests. Kit was drafting follow-ups for months-old E2E/demo quotes
+//   and those counts were reported as real customer work. Never again.
 
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
-const BUILD = "20261122-kit-batch-1";
+const BUILD = "20261215-kit-no-examples-1";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -52,7 +56,50 @@ interface Business {
   business_key: string;
   display_name: string;
   status: string;
+  brand_config?: Record<string, unknown> | null;
+  module_config?: Record<string, unknown> | null;
 }
+
+// ---- Example/test exclusion (2026-12-15) ----
+// The fleet is mostly example tenants: the Clearwater demo, 15 trade-show
+// demo tenants, and the Build Sandbox, next to 2 real businesses. The
+// hourly sweep must only ever work real tenants. Identification is
+// layered so a renamed demo still cannot slip through: known IDs, the
+// demo/sandbox business_key shapes, and the demo flags the seeders stamp
+// into brand_config/module_config.
+const EXAMPLE_BUSINESS_IDS = new Set([
+  "00028c9b-84a2-420f-895e-1ef9ec4c7c5b", // Clearwater demo
+  "d44d32de-dd95-4f6e-81e8-ff5592979d68", // H38 Build Sandbox
+]);
+
+function isExampleBusiness(business: Business): boolean {
+  if (EXAMPLE_BUSINESS_IDS.has(business.id)) return true;
+  const key = String(business.business_key || "").toLowerCase();
+  if (key === "demo" || key.startsWith("demo-") || key === "build-sandbox" ||
+      key.endsWith("-sandbox")) return true;
+  const brand = business.brand_config || {};
+  const mod = business.module_config || {};
+  if (brand.demo === true || brand.demoTenant === true || mod.demo === true) {
+    return true;
+  }
+  if (/^\[demo\]/i.test(String(business.display_name || ""))) return true;
+  return false;
+}
+
+// Test/example records that live inside REAL tenants (seeded E2E quotes
+// in the H38 tenant, fixture customers, simulated quote numbers).
+// Conservative on purpose: only the markers our own test tooling stamps,
+// matched as whole tokens/prefixes, so a real customer quote still works.
+const EXAMPLE_RECORD_RE =
+  /(\be2e\b|e2eflow|\btest\b|phased\d|\bfixture\b|^sim-|^demo-|\bsim-[a-z]+-q-)/i;
+
+function isExampleRecord(...fields: Array<string | undefined | null>): boolean {
+  return fields.some((f) => !!f && EXAMPLE_RECORD_RE.test(String(f)));
+}
+
+// Titles get only the strong markers — a real quote can legitimately say
+// "pressure test" and must not be skipped for it.
+const EXAMPLE_TITLE_RE = /(\be2e\b|e2eflow|phased\d|\bfixture\b|^sim-|^demo-)/i;
 
 interface Quote {
   id: string;
@@ -429,7 +476,7 @@ async function getCustomerName(
 async function processQuoteFollowups(
   supabase: any,
   business: Business,
-): Promise<{ count: number; ai: number; template: number }> {
+): Promise<{ count: number; ai: number; template: number; drafts: any[] }> {
   // Find quotes sent >7 days ago with no customer decision
   const cutoff = new Date();
   cutoff.setDate(cutoff.getDate() - QUOTE_FOLLOWUP_DAYS);
@@ -443,11 +490,12 @@ async function processQuoteFollowups(
     .lt("updated_at", cutoff.toISOString())
     .limit(20);
 
-  if (!quotes?.length) return { count: 0, ai: 0, template: 0 };
+  if (!quotes?.length) return { count: 0, ai: 0, template: 0, drafts: [] };
 
   let processed = 0;
   let aiCount = 0;
   let templateCount = 0;
+  const drafts: any[] = [];
 
   for (const quote of quotes as Quote[]) {
     const r = await createQuoteDraft(supabase, business, quote, {});
@@ -455,9 +503,16 @@ async function processQuoteFollowups(
     processed++;
     if (r.source === "ai") aiCount++;
     else templateCount++;
+    drafts.push({
+      business: business.display_name,
+      business_key: business.business_key,
+      type: "quote_followup",
+      customer_name: r.customerName || "",
+      number: quote.quote_number,
+    });
   }
 
-  return { count: processed, ai: aiCount, template: templateCount };
+  return { count: processed, ai: aiCount, template: templateCount, drafts };
 }
 
 // Draft ONE quote follow-up and land it as an owner-review task. Shared by
@@ -472,7 +527,16 @@ async function createQuoteDraft(
   business: Business,
   quote: Quote,
   opts: { source?: string; customerName?: string },
-): Promise<{ outcome: "created" | "deduped"; source: "ai" | "template" }> {
+): Promise<{
+  outcome: "created" | "deduped" | "skipped_example";
+  source: "ai" | "template";
+  customerName?: string;
+}> {
+  // Example/test quote in a real tenant: never draft, never spend AI.
+  if (isExampleRecord(quote.quote_number, opts.customerName) ||
+      EXAMPLE_TITLE_RE.test(String(quote.title || ""))) {
+    return { outcome: "skipped_example", source: "template" };
+  }
   const dedupeCutoff = new Date();
   dedupeCutoff.setDate(dedupeCutoff.getDate() - DRAFT_DEDUPE_DAYS);
 
@@ -492,6 +556,9 @@ async function createQuoteDraft(
 
   const customerName = opts.customerName ||
     await getCustomerName(supabase, quote.customer_id);
+  if (isExampleRecord(customerName)) {
+    return { outcome: "skipped_example", source: "template", customerName };
+  }
   const firstName = customerName.split(" ")[0];
   const daysWaiting = daysAgo(quote.updated_at);
 
@@ -542,13 +609,13 @@ async function createQuoteDraft(
     draftPreview: draftMessage.substring(0, 100),
   });
 
-  return { outcome: "created", source };
+  return { outcome: "created", source, customerName };
 }
 
 async function processInvoiceNudges(
   supabase: any,
   business: Business,
-): Promise<{ count: number; ai: number; template: number }> {
+): Promise<{ count: number; ai: number; template: number; drafts: any[] }> {
   // Find invoices overdue >14 days
   const cutoff = new Date();
   cutoff.setDate(cutoff.getDate() - INVOICE_NUDGE_DAYS);
@@ -565,7 +632,7 @@ async function processInvoiceNudges(
     .gt("balance_due", 0)
     .limit(20);
 
-  if (!rows?.length) return { count: 0, ai: 0, template: 0 };
+  if (!rows?.length) return { count: 0, ai: 0, template: 0, drafts: [] };
 
   const invoices = (rows as any[]).map((r) => ({
     ...r,
@@ -576,6 +643,7 @@ async function processInvoiceNudges(
   let processed = 0;
   let aiCount = 0;
   let templateCount = 0;
+  const drafts: any[] = [];
 
   for (const invoice of invoices) {
     const r = await createInvoiceDraft(supabase, business, invoice, {});
@@ -583,9 +651,16 @@ async function processInvoiceNudges(
     processed++;
     if (r.source === "ai") aiCount++;
     else templateCount++;
+    drafts.push({
+      business: business.display_name,
+      business_key: business.business_key,
+      type: "invoice_nudge",
+      customer_name: r.customerName || "",
+      number: invoice.invoice_number,
+    });
   }
 
-  return { count: processed, ai: aiCount, template: templateCount };
+  return { count: processed, ai: aiCount, template: templateCount, drafts };
 }
 
 // Draft ONE invoice reminder and land it as an owner-review task. Shared
@@ -606,7 +681,14 @@ async function createInvoiceDraft(
   business: Business,
   invoice: Invoice,
   opts: { source?: string; customerName?: string },
-): Promise<{ outcome: "created" | "deduped"; source: "ai" | "template" }> {
+): Promise<{
+  outcome: "created" | "deduped" | "skipped_example";
+  source: "ai" | "template";
+  customerName?: string;
+}> {
+  if (isExampleRecord(invoice.invoice_number, opts.customerName)) {
+    return { outcome: "skipped_example", source: "template" };
+  }
   const dedupeCutoff = new Date();
   dedupeCutoff.setDate(dedupeCutoff.getDate() - DRAFT_DEDUPE_DAYS);
 
@@ -626,6 +708,9 @@ async function createInvoiceDraft(
 
   const customerName = opts.customerName ||
     await getCustomerName(supabase, invoice.customer_id);
+  if (isExampleRecord(customerName)) {
+    return { outcome: "skipped_example", source: "template", customerName };
+  }
   const firstName = customerName.split(" ")[0];
   const daysOverdue = daysAgo(invoice.due_date);
 
@@ -692,7 +777,7 @@ async function createInvoiceDraft(
     draftSource: source,
   });
 
-  return { outcome: "created", source };
+  return { outcome: "created", source, customerName };
 }
 
 async function processDailyDigest(
@@ -1014,7 +1099,7 @@ async function draftSuggestions(
       source: "kits-workspace-suggestion",
       customerName: resolved.customerName,
     });
-    out.quote_followups[r.outcome === "created" ? "created" : "deduped"]++;
+    out.quote_followups[r.outcome === "created" ? "created" : r.outcome === "skipped_example" ? "skipped" : "deduped"]++;
   }
 
   for (const item of cleanItems(body.invoices)) {
@@ -1024,7 +1109,7 @@ async function draftSuggestions(
       source: "kits-workspace-suggestion",
       customerName: resolved.customerName,
     });
-    out.invoice_nudges[r.outcome === "created" ? "created" : "deduped"]++;
+    out.invoice_nudges[r.outcome === "created" ? "created" : r.outcome === "skipped_example" ? "skipped" : "deduped"]++;
   }
 
   return out;
@@ -1069,7 +1154,7 @@ Deno.serve(async (req: Request) => {
       }
       const { data: biz } = await supabase
         .from("businesses")
-        .select("id, business_key, display_name, status")
+        .select("id, business_key, display_name, status, brand_config, module_config")
         .eq("id", businessId)
         .eq("status", "active")
         .limit(1);
@@ -1138,6 +1223,8 @@ Deno.serve(async (req: Request) => {
     template_drafts: 0,
     proof_log_warnings: 0,
     proof_log_failures: [],
+    example_businesses_skipped: 0,
+    drafts_created: [],
     skipped: [],
     errors: [],
   };
@@ -1147,7 +1234,7 @@ Deno.serve(async (req: Request) => {
     // the same slice on every invocation.
     const { data: businesses, error: bizError } = await supabase
       .from("businesses")
-      .select("id, business_key, display_name, status")
+      .select("id, business_key, display_name, status, brand_config, module_config")
       .eq("status", "active")
       .order("id", { ascending: true })
       .limit(100);
@@ -1174,6 +1261,16 @@ Deno.serve(async (req: Request) => {
 
     for (const business of slice) {
       try {
+        // Examples are not work: demo/sandbox tenants get no proactive
+        // drafts and no digests, ever (2026-12-15).
+        if (isExampleBusiness(business)) {
+          results.example_businesses_skipped++;
+          results.skipped.push({
+            business: business.business_key,
+            reason: "example/demo/sandbox tenant",
+          });
+          continue;
+        }
         // Respect per-tenant AI settings
         const aiEnabled = await checkAiEnabled(supabase, business.id);
         if (!aiEnabled) {
@@ -1188,6 +1285,7 @@ Deno.serve(async (req: Request) => {
         results.businesses_processed++;
         results.quote_followups += followups.count;
         results.invoice_nudges += nudges.count;
+        results.drafts_created.push(...followups.drafts, ...nudges.drafts);
         if (digest.done) results.digests++;
         results.ai_drafts += followups.ai + nudges.ai + (digest.done && digest.source === "ai" ? 1 : 0);
         results.template_drafts += followups.template + nudges.template + (digest.done && digest.source === "template" ? 1 : 0);
