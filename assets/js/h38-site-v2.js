@@ -3,7 +3,7 @@
   if(window.H38_PUBLIC_SITE&&window.H38_PUBLIC_SITE.mounted)return;
   const ROOT_PAGE=!/\/businesses\//.test(location.pathname);
   if(!ROOT_PAGE)return;
-  const VERSION='2026-10-21-analytics-split-v1';
+  const VERSION='2026-12-27-wood-shop';
   const ANALYTICS_ENDPOINT='https://jqukmwtsgcsaruucnqja.supabase.co/functions/v1/h38-site-analytics';
   // Mirror of the endpoint's origin allow-list (supabase/functions/h38-site-analytics):
   // only send beacons from origins the endpoint accepts, so local mirrors and
@@ -16,6 +16,8 @@
     logo:LOGO,
     navigation:[
       {href:'business-in-a-box.html',label:'H38 Business System'},
+      {href:'free-tools.html',label:'Calculators'},
+      {href:'wood-shop.html',label:'Wood Shop'},
       {href:'solutions.html',label:'What We Do'},
       {href:'divisions.html',label:'Divisions'},
       {href:'pricing.html',label:'Pricing'},
@@ -28,7 +30,7 @@
     ],
     footer:[
       {heading:'Start',links:[['Ask the H38 Helper','#h38-helper'],['Start a Project','start-request.html'],['Pricing','pricing.html'],['Interactive Quote Demo','quote-builder-demo.html']]},
-      {heading:'Explore',links:[['H38 Business System','business-in-a-box.html'],['Divisions','divisions.html'],['Meet the Crew','crew.html'],['Tips & Facts','tips.html'],['Public Business Office Demo',OFFICE_DEMO],['Project Examples','quote-builder.html#examples'],['What We Do','solutions.html'],['Custom Digital Services','custom-digital-services.html'],['Free Tools','free-tools.html'],['Website Samples','samples.html']]},
+      {heading:'Explore',links:[['H38 Business System','business-in-a-box.html'],['Divisions','divisions.html'],['Meet the Crew','crew.html'],['Tips & Facts','tips.html'],['Public Business Office Demo',OFFICE_DEMO],['Project Examples','quote-builder.html#examples'],['What We Do','solutions.html'],['Custom Digital Services','custom-digital-services.html'],['Calculators','free-tools.html'],['Wood Shop','wood-shop.html'],['Website Samples','samples.html']]},
       {heading:'Trust',links:[['Implementation','implementation.html'],['Security & Reliability','security-reliability.html'],['FAQ','faq.html'],["What's Included & Coming Soon",'included.html'],['About','about.html'],['Contact','contact.html'],['Privacy','privacy.html'],['Terms','terms.html']]},
       {heading:'Call or Text',links:[['(218) 212-5299','tel:+12182125299']]},
       {heading:'Private',links:[['Owner Access','portal.html']]}
